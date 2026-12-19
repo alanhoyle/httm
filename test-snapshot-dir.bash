@@ -15,6 +15,9 @@
 #       (httm -d -R; reported only, never a failure; timeout $RECURSIVE_TIMEOUT,
 #       default 60 s)
 #
+# Other users' home directories (anything under /home except /home/$USER) are
+# always skipped, whether discovered or passed as arguments.
+#
 # With no FILE_OR_DIR, every nfs/nfs4 mount in /proc/mounts that has a
 # .snapshot directory is probed, and a test file that exists in at least one
 # snapshot is picked automatically.  Passing a directory picks a file under it.
@@ -34,7 +37,7 @@ while getopts "b:dh" opt; do
     b) HTTM="$OPTARG" ;;
     d) RUN_DELETED=1 ;;
     *)
-        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,/^set -u/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
     esac
@@ -58,6 +61,17 @@ echo "httm binary: $HTTM ($("$HTTM" --version 2>/dev/null | head -1))"
 TMPD=$(mktemp -d "${HTTM_TEST_TMP:-/tmp}/httm-test.XXXXXX") || exit 2
 trap 'rm -rf "$TMPD"' EXIT
 
+ME=${USER:-$(id -un)}
+
+# never test inside other users' home directories: under /home, only /home/$ME
+is_other_home() {
+    case "$1/" in
+    /home/"$ME"/*) return 1 ;;
+    /home/?*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
 FAILS=0
 PASSES=0
 pass() { echo "  PASS: $*"; PASSES=$((PASSES + 1)); }
@@ -72,6 +86,10 @@ while read -r src mnt fstype _rest; do
     case "$fstype" in nfs | nfs4) ;; *) continue ;; esac
     mnt=$(printf '%b' "$mnt") # unescape \040 etc.
     case "/$mnt/" in */.snapshot/*) continue ;; esac # snapshot submounts
+    if is_other_home "$mnt"; then
+        echo "  $mnt: skipped (another user's home directory)"
+        continue
+    fi
     if [[ -e "$mnt/.snapshot" ]]; then
         n=$(find "$mnt/.snapshot/" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
         echo "  $mnt ($fstype, $src): .snapshot present, $n snapshots"
@@ -119,6 +137,12 @@ TARGETS=("$@")
 
 for t in "${TARGETS[@]}"; do
     t=$(readlink -f -- "$t") || { echo "WARN: cannot resolve $t" >&2; continue; }
+    if is_other_home "$t"; then
+        echo "WARN: $t is in another user's home directory; skipping" >&2
+        continue
+    fi
+    # a mount of /home itself: only search our own home directory
+    [[ "$t" == /home ]] && t=/home/$ME
     mnt=$(mount_for "$t")
     if [[ -z "$mnt" ]]; then
         echo "WARN: $t is not on an NFS mount with a .snapshot directory; skipping" >&2
