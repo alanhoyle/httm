@@ -112,7 +112,9 @@ impl ViewMode {
             Ok(output) => output
                 .selected_items
                 .iter()
-                .map(|i| i.output().into_owned())
+                // text(), not output(): with ANSI parsing enabled, skim's output() returns
+                // the original line, escape codes included, which then end up in paths
+                .map(|i| i.text().into_owned())
                 .collect(),
             Err(_) => {
                 return HttmError::new("httm select/restore/prune session failed.").into();

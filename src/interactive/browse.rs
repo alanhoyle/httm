@@ -227,12 +227,13 @@ impl TryInto<InteractiveSelect> for InteractiveBrowse {
         })?;
 
         // loop until user selects a valid snapshot version
-        // get the file name
-        let selected_line = view_mode.view_buffer(&selection_buffer, &MultiSelect::On)?;
-
+        // (re-display the view each time, or a selection of a live version
+        // or separator line would loop forever)
         let mut snap_path_strings = Vec::new();
 
         while snap_path_strings.is_empty() {
+            let selected_line = view_mode.view_buffer(&selection_buffer, &MultiSelect::On)?;
+
             snap_path_strings = selected_line
                 .iter()
                 .filter_map(|selection| {
