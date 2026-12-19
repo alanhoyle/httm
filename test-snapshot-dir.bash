@@ -51,7 +51,8 @@ fi
 
 echo "httm binary: $HTTM ($("$HTTM" --version 2>/dev/null | head -1))"
 
-TMPD=$(mktemp -d) || exit 2
+# keep scratch files off NFS: deleting files there can leave .nfsXXXX files behind
+TMPD=$(mktemp -d "${HTTM_TEST_TMP:-/tmp}/httm-test.XXXXXX") || exit 2
 trap 'rm -rf "$TMPD"' EXIT
 
 FAILS=0
