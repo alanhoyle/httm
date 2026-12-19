@@ -434,7 +434,10 @@ impl PathMetadata {
     pub fn new(md: &Metadata) -> Option<Self> {
         // may fail on systems that don't collect a modify time
         let modify_time = md.modified().ok()?;
-        let birth_time = md.created().ok()?;
+        // birth time is unavailable on many filesystems (e.g. NFS, as Linux statx
+        // returns no btime for NFS mounts).  It is only a tie-breaker for "suspect"
+        // dedup, so a missing birth time must not discard the rest of the metadata.
+        let birth_time = md.created().unwrap_or(PHANTOM_DATE);
         let inode = md.ino();
         let dev = md.dev();
 
