@@ -179,6 +179,16 @@ for f in "${TEST_FILES[@]}"; do
         echo "$got" >"$TMPD/got"
         echo "     (< expected from .snapshot, > reported by httm; size|mtime)"
         diff "$TMPD/expected" "$TMPD/got" | sed 's/^/     /'
+        echo "     per-snapshot detail (size|mtime|inode|path):"
+        for s in "$mnt"/.snapshot/*/; do
+            p="$s$rel"
+            if [[ -e "$p" || -L "$p" ]]; then
+                echo "       $(stat -c '%s|%y|%i|%n' -- "$p" 2>&1)"
+            fi
+        done
+        echo "     httm with --dedup-by=disable:"
+        "$HTTM" --no-live -n --dedup-by=disable -- "$f" 2>&1 | sed 's/^/       /'
+        [[ -s "$TMPD/err" ]] && echo "     httm stderr: $(head -3 "$TMPD/err")"
     fi
 
     bad_paths=$(grep -v -F -- "$mnt/.snapshot/" <<<"$out" | grep -c .)
@@ -188,19 +198,19 @@ for f in "${TEST_FILES[@]}"; do
         fail "$bad_paths versions are not under $mnt/.snapshot/"
     fi
 
-    got_mount=$("$HTTM" -m -- "$f" 2>/dev/null | sed 's/.*" : "\(.*\)"$/\1/')
-    if [[ "$got_mount" == "$mnt" ]]; then
-        pass "httm -m reports mount $mnt"
-    else
-        fail "httm -m reported '$got_mount', expected '$mnt'"
-    fi
-
-    got_rel=$("$HTTM" -m=relative -- "$f" 2>/dev/null | sed 's/.*" : "\(.*\)"$/\1/')
-    if [[ "$got_rel" == "$rel" ]]; then
-        pass "httm -m=relative reports $rel"
-    else
-        fail "httm -m=relative reported '$got_rel', expected '$rel'"
-    fi
+    for m in -m -m=target -m=relative; do
+        [[ $m == -m=relative ]] && want=$rel || want=$mnt
+        raw=$("$HTTM" "$m" -- "$f" 2>"$TMPD/err")
+        m_rc=$?
+        got_m=$(sed 's/.*" : "\(.*\)"$/\1/' <<<"$raw")
+        if [[ "$got_m" == "$want" ]]; then
+            pass "httm $m reports $want"
+        else
+            fail "httm $m reported '$got_m', expected '$want' (exit $m_rc)"
+            echo "     stdout: $(head -3 <<<"$raw")"
+            echo "     stderr: $(head -3 "$TMPD/err")"
+        fi
+    done
 
     if [[ $n_expected -gt 0 ]]; then
         last=$("$HTTM" -l -- "$f" 2>/dev/null | sed 's/.*" : "\(.*\)"$/\1/')
