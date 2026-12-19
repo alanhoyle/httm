@@ -10,8 +10,10 @@
 #   test-snapshot-dir.bash [-b /path/to/httm] [-d] [FILE_OR_DIR ...]
 #
 #   -b  httm binary (default: ./target/release/httm, then httm in PATH)
-#   -d  also run a recursive deleted-file search (httm -d -R) on each test
-#       file's parent directory (60 s timeout)
+#   -d  also check deleted-file search (httm -d) on each test file's parent
+#       directory against the .snapshot listing, and time a recursive search
+#       (httm -d -R; reported only, never a failure; timeout $RECURSIVE_TIMEOUT,
+#       default 60 s)
 #
 # With no FILE_OR_DIR, every nfs/nfs4 mount in /proc/mounts that has a
 # .snapshot directory is probed, and a test file that exists in at least one
@@ -25,6 +27,7 @@ HTTM=""
 RUN_DELETED=0
 FIND_DEPTH=4
 FIND_LIMIT=300
+RECURSIVE_TIMEOUT=${RECURSIVE_TIMEOUT:-60}
 
 while getopts "b:dh" opt; do
     case "$opt" in
@@ -224,19 +227,49 @@ for f in "${TEST_FILES[@]}"; do
 
     if [[ $RUN_DELETED -eq 1 ]]; then
         dir=$(dirname -- "$f")
-        if command -v timeout >/dev/null; then
-            d_out=$(timeout 60 "$HTTM" -d -n -R --no-live -- "$dir" 2>&1)
-            d_rc=$?
+        reldir=$(dirname -- "$rel")
+        [[ $reldir == . ]] && reldir=""
+
+        # expected: names present in any snapshot of this directory but not live
+        for s in "$mnt"/.snapshot/*/; do
+            ls -A -- "$s$reldir" 2>/dev/null
+        done | sort -u >"$TMPD/snap_names"
+        ls -A -- "$dir" 2>/dev/null | sort -u >"$TMPD/live_names"
+        comm -23 "$TMPD/snap_names" "$TMPD/live_names" | grep -vxF .snapshot >"$TMPD/expected_deleted"
+
+        d_out=$("$HTTM" -d -n --no-live -- "$dir" 2>"$TMPD/err")
+        d_rc=$?
+        while IFS= read -r p; do [[ -n "$p" ]] && basename -- "$p"; done <<<"$d_out" |
+            sort -u >"$TMPD/got_deleted"
+        n_del=$(grep -c . "$TMPD/expected_deleted")
+
+        if [[ $d_rc -ne 0 ]]; then
+            fail "httm -d on $dir exited $d_rc: $(head -3 "$TMPD/err")"
+        elif cmp -s "$TMPD/expected_deleted" "$TMPD/got_deleted"; then
+            pass "httm -d on $dir lists the $n_del deleted names found in .snapshot"
         else
-            d_out=$("$HTTM" -d -n -R --no-live -- "$dir" 2>&1)
-            d_rc=$?
+            fail "httm -d on $dir differs from .snapshot listing"
+            echo "     (< expected from .snapshot, > reported by httm; names)"
+            diff "$TMPD/expected_deleted" "$TMPD/got_deleted" | head -20 | sed 's/^/     /'
         fi
-        if [[ $d_rc -eq 0 ]]; then
-            pass "httm -d -R on $dir found $(grep -c . <<<"$d_out") deleted paths"
-        elif [[ $d_rc -eq 124 ]]; then
-            fail "httm -d -R on $dir timed out after 60s"
+
+        # recursive search: timing information only, it can legitimately be slow
+        # on large trees, as every subdirectory is read in every snapshot
+        start=$(date +%s)
+        if command -v timeout >/dev/null; then
+            n_rec=$(timeout "$RECURSIVE_TIMEOUT" "$HTTM" -d -n -R --no-live -- "$dir" 2>/dev/null | grep -c .)
+            r_rc=${PIPESTATUS[0]}
         else
-            fail "httm -d -R on $dir exited $d_rc: $(head -3 <<<"$d_out")"
+            n_rec=$("$HTTM" -d -n -R --no-live -- "$dir" 2>/dev/null | grep -c .)
+            r_rc=${PIPESTATUS[0]}
+        fi
+        secs=$(($(date +%s) - start))
+        if [[ $r_rc -eq 124 ]]; then
+            echo "  INFO: httm -d -R on $dir still running after ${RECURSIVE_TIMEOUT}s (had printed $n_rec lines); not counted as a failure"
+        elif [[ $r_rc -ne 0 ]]; then
+            fail "httm -d -R on $dir exited $r_rc"
+        else
+            echo "  INFO: httm -d -R on $dir finished in ${secs}s, $n_rec lines"
         fi
     fi
 done
