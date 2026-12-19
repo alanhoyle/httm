@@ -41,6 +41,7 @@ use crate::library::utility::{
 };
 use crate::{
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
+    DOT_SNAPSHOT_DIRECTORY,
     GLOBAL_CONFIG,
     OPT_COMMON_SNAP_DIR,
     ZFS_HIDDEN_DIRECTORY,
@@ -236,7 +237,10 @@ impl BasicDirEntryInfo {
         // never check the hidden snapshot directory for live files (duh)
         // didn't think this was possible until I saw a SMB share return
         // a .zfs dir entry
-        if path.ends_with(ZFS_HIDDEN_DIRECTORY) || path.ends_with(BTRFS_SNAPPER_HIDDEN_DIRECTORY) {
+        if path.ends_with(ZFS_HIDDEN_DIRECTORY)
+            || path.ends_with(BTRFS_SNAPPER_HIDDEN_DIRECTORY)
+            || path.ends_with(DOT_SNAPSHOT_DIRECTORY)
+        {
             return true;
         }
 
@@ -430,7 +434,10 @@ impl PathMetadata {
     pub fn new(md: &Metadata) -> Option<Self> {
         // may fail on systems that don't collect a modify time
         let modify_time = md.modified().ok()?;
-        let birth_time = md.created().ok()?;
+        // birth time is unavailable on many filesystems (e.g. NFS, as Linux statx
+        // returns no btime for NFS mounts).  It is only a tie-breaker for "suspect"
+        // dedup, so a missing birth time must not discard the rest of the metadata.
+        let birth_time = md.created().unwrap_or(PHANTOM_DATE);
         let inode = md.ino();
         let dev = md.dev();
 

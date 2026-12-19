@@ -505,25 +505,17 @@ impl<'a> MoveExchange<'a> {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
             use nix::fcntl::{
+                AT_FDCWD,
                 RenameFlags,
                 renameat2,
             };
-            let src_file = std::fs::OpenOptions::new().read(true).open(self.src)?;
 
-            let dst_file = OpenOptions::new()
-                .write(true)
-                .read(true)
-                .create(true)
-                .truncate(true)
-                .open(self.dst)?;
-
-            let src_fd = src_file.as_fd();
-            let dst_fd = dst_file.as_fd();
-
+            // both paths must already exist for an exchange; paths are resolved
+            // relative to the current directory, as with rename(2)
             renameat2(
-                src_fd,
+                AT_FDCWD,
                 self.src,
-                dst_fd,
+                AT_FDCWD,
                 self.dst,
                 RenameFlags::RENAME_EXCHANGE,
             )?;

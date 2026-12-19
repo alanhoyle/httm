@@ -212,8 +212,18 @@ impl Copy {
             dst_tmp_path: &Path,
             should_preserve: bool,
         ) -> HttmResult<()> {
-            if let Err(_) = Copy::recursive_quiet(src, dst_tmp_path, should_preserve) {
-                Remove::recursive_quiet(dst_tmp_path)?;
+            // if the copy fails, there is nothing to swap in: report the copy's error
+            if let Err(err) = Copy::recursive_quiet(src, dst_tmp_path, should_preserve) {
+                let _ = Remove::recursive_quiet(dst_tmp_path);
+                return Err(err);
+            }
+
+            // nothing at the destination (e.g. restoring a deleted file, or a new
+            // file name): a plain rename is already atomic, and there is nothing to exchange
+            if dst.symlink_metadata().is_err() {
+                return Rename::direct_quiet(dst_tmp_path, dst).inspect_err(|_err| {
+                    let _ = Remove::recursive_quiet(dst_tmp_path);
+                });
             }
 
             match MoveExchange::new(dst_tmp_path, dst).exec() {
@@ -225,7 +235,8 @@ impl Copy {
                         );
                     }
 
-                    Remove::recursive_quiet(dst_tmp_path)?;
+                    // exchange is unsupported on some filesystems (e.g. NFS) and libcs:
+                    // fall back to remove and rename, keeping the copy we just made
                     trad_swap(dst, dst_tmp_path)
                 }
                 Ok(_) => {

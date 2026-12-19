@@ -555,7 +555,7 @@ fn parse_args() -> ArgMatches {
             Arg::new("MAP_ALIASES")
                 .long("map-aliases")
                 .visible_aliases(["aliases"])
-                .help("manually map a local directory (eg. \"/Users/<User Name>\") as an alias of a mount point for ZFS or btrfs, \
+                .help("manually map a local directory (eg. \"/Users/<User Name>\") as an alias of a mount point for ZFS, btrfs, or a NAS share with a \".snapshot\" directory, \
                 such as the local mount point for a backup on a remote share (eg. \"/Volumes/Home\"). \
                 This option is useful if you wish to view snapshot versions from within the local directory you back up to a remote network share. \
                 This option requires a value pair. Each pair is delimited by a colon, ':', and is specified in the form <LOCAL_DIR>:<REMOTE_DIR> \
@@ -590,8 +590,8 @@ fn parse_args() -> ArgMatches {
                 .long("remote-dir")
                 .hide(true)
                 .visible_aliases(["remote", "snap-point"])
-                .help("DEPRECATED. Use MAP_ALIASES. Manually specify that mount point for ZFS (directory which contains a \".zfs\" directory) or btrfs-snapper \
-                (directory which contains a \".snapshots\" directory), such as the local mount point for a remote share. You may also set via the HTTM_REMOTE_DIR environment variable.")
+                .help("DEPRECATED. Use MAP_ALIASES. Manually specify that mount point for ZFS (directory which contains a \".zfs\" directory) btrfs-snapper \
+                (directory which contains a \".snapshots\" directory), or a NAS share such as NetApp (directory which contains a \".snapshot\" directory), such as the local mount point for a remote share. You may also set via the HTTM_REMOTE_DIR environment variable.")
                 .value_parser(clap::builder::ValueParser::os_string())
                 .display_order(33)
                 .action(ArgAction::Append)
