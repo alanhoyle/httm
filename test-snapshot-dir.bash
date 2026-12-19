@@ -257,17 +257,18 @@ for f in "${TEST_FILES[@]}"; do
         # on large trees, as every subdirectory is read in every snapshot
         start=$(date +%s)
         if command -v timeout >/dev/null; then
-            n_rec=$(timeout "$RECURSIVE_TIMEOUT" "$HTTM" -d -n -R --no-live -- "$dir" 2>/dev/null | grep -c .)
-            r_rc=${PIPESTATUS[0]}
+            timeout "$RECURSIVE_TIMEOUT" "$HTTM" -d -n -R --no-live -- "$dir" >"$TMPD/rec" 2>"$TMPD/err"
+            r_rc=$?
         else
-            n_rec=$("$HTTM" -d -n -R --no-live -- "$dir" 2>/dev/null | grep -c .)
-            r_rc=${PIPESTATUS[0]}
+            "$HTTM" -d -n -R --no-live -- "$dir" >"$TMPD/rec" 2>"$TMPD/err"
+            r_rc=$?
         fi
+        n_rec=$(grep -c . "$TMPD/rec")
         secs=$(($(date +%s) - start))
         if [[ $r_rc -eq 124 ]]; then
             echo "  INFO: httm -d -R on $dir still running after ${RECURSIVE_TIMEOUT}s (had printed $n_rec lines); not counted as a failure"
         elif [[ $r_rc -ne 0 ]]; then
-            fail "httm -d -R on $dir exited $r_rc"
+            fail "httm -d -R on $dir exited $r_rc: $(head -3 "$TMPD/err")"
         else
             echo "  INFO: httm -d -R on $dir finished in ${secs}s, $n_rec lines"
         fi
