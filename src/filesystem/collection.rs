@@ -120,7 +120,7 @@ impl FilesystemInfo {
     }
 
     // if we have some non-ZFS mounts, we check to see if there is a snap directory in common
-    // so we can hide that common path from searches later.  NetApp mounts, like ZFS, have
+    // so we can hide that common path from searches later.  ".snapshot" dir mounts, like ZFS, have
     // a snap directory per mount, so a "common" path among them could be a live directory.
     pub fn common_snap_dir(&self, map_of_snaps: &MapOfSnaps) -> Option<Box<Path>> {
         let map_of_datasets: &MapOfDatasets = &self.map_of_datasets;
@@ -130,7 +130,7 @@ impl FilesystemInfo {
             .filter(|(_mount, dataset_info)| {
                 !matches!(
                     dataset_info.fs_type,
-                    FilesystemType::Zfs | FilesystemType::NetApp
+                    FilesystemType::Zfs | FilesystemType::SnapshotDir
                 )
             })
             .filter_map(|(mount, _dataset_info)| map_of_snaps.get(mount))

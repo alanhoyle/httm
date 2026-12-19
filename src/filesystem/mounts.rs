@@ -23,8 +23,8 @@ use crate::library::utility::get_mount_command;
 use crate::{
     BACKUPS_OF,
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
+    DOT_SNAPSHOT_DIRECTORY,
     GLOBAL_CONFIG,
-    NETAPP_SNAPSHOT_DIRECTORY,
     NILFS2_SNAPSHOT_ID_KEY,
     RESTIC_LATEST_SNAPSHOT_DIRECTORY,
     TM_DIR_LOCAL,
@@ -93,7 +93,9 @@ pub enum FilesystemType {
     Nilfs2,
     Apfs,
     Restic(Option<Box<ResticAdditionalData>>),
-    NetApp,
+    // a generic ".snapshot" directory at the mount point, as exported by NetApp ONTAP
+    // and similar NAS appliances: <mount>/.snapshot/<snap name>/<relative path>
+    SnapshotDir,
 }
 
 impl FilesystemType {
@@ -112,24 +114,24 @@ impl FilesystemType {
         {
             Some(FilesystemType::Btrfs(None))
         } else if dataset_mount
-            .join(NETAPP_SNAPSHOT_DIRECTORY)
+            .join(DOT_SNAPSHOT_DIRECTORY)
             .symlink_metadata()
             .is_ok()
         {
-            // NetApp hides ".snapshot" from directory listings by default,
+            // NetApp (and others) hide ".snapshot" from directory listings by default,
             // but it may still be accessed by name
-            Some(FilesystemType::NetApp)
+            Some(FilesystemType::SnapshotDir)
         } else {
             None
         }
     }
 
-    // snapshots of a NetApp NFS volume may be auto-mounted by the client as
+    // snapshots of an NFS volume (e.g. NetApp) may be auto-mounted by the client as
     // separate NFS mounts beneath a ".snapshot" directory.  We want the live mount only.
-    pub fn is_netapp_snapshot_mount(mount: &Path) -> bool {
+    pub fn is_dot_snapshot_mount(mount: &Path) -> bool {
         mount
             .components()
-            .any(|component| component.as_os_str() == NETAPP_SNAPSHOT_DIRECTORY)
+            .any(|component| component.as_os_str() == DOT_SNAPSHOT_DIRECTORY)
     }
 }
 
@@ -289,7 +291,7 @@ impl BaseFilesystemInfo {
                     .to_string_lossy()
                     .contains(ZFS_HIDDEN_DIRECTORY)
             })
-            .filter(|mount_info| !FilesystemType::is_netapp_snapshot_mount(&mount_info.dest))
+            .filter(|mount_info| !FilesystemType::is_dot_snapshot_mount(&mount_info.dest))
             .filter(|mount_info| {
                 !mount_info
                     .options
@@ -327,11 +329,11 @@ impl BaseFilesystemInfo {
                                 link_type: LinkType::Network,
                             },
                         )),
-                        Some(FilesystemType::NetApp) => Either::Left((
+                        Some(FilesystemType::SnapshotDir) => Either::Left((
                             dest_path,
                             DatasetMetadata {
                                 source: mount_info.source.into_boxed_path(),
-                                fs_type: FilesystemType::NetApp,
+                                fs_type: FilesystemType::SnapshotDir,
                                 link_type: LinkType::Network,
                             },
                         )),
@@ -465,7 +467,7 @@ impl BaseFilesystemInfo {
                 )
             })
             .filter(|(_source, mount, _link_type)| {
-                !FilesystemType::is_netapp_snapshot_mount(mount)
+                !FilesystemType::is_dot_snapshot_mount(mount)
             })
             // sanity check: does the filesystem exist and have a ZFS hidden dir? if not, filter it out
             // and flip around, mount should key of key/value
@@ -487,11 +489,11 @@ impl BaseFilesystemInfo {
                             link_type,
                         },
                     )),
-                    Some(FilesystemType::NetApp) => Either::Left((
+                    Some(FilesystemType::SnapshotDir) => Either::Left((
                         mount,
                         DatasetMetadata {
                             source,
-                            fs_type: FilesystemType::NetApp,
+                            fs_type: FilesystemType::SnapshotDir,
                             link_type,
                         },
                     )),
@@ -600,45 +602,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn netapp_snapshot_submounts_are_identified() {
-        assert!(FilesystemType::is_netapp_snapshot_mount(Path::new(
+    fn dot_snapshot_submounts_are_identified() {
+        assert!(FilesystemType::is_dot_snapshot_mount(Path::new(
             "/mnt/proj/.snapshot/hourly.0"
         )));
-        assert!(FilesystemType::is_netapp_snapshot_mount(Path::new(
+        assert!(FilesystemType::is_dot_snapshot_mount(Path::new(
             "/mnt/proj/.snapshot"
         )));
-        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+        assert!(!FilesystemType::is_dot_snapshot_mount(Path::new(
             "/mnt/proj"
         )));
         // btrfs snapper's ".snapshots" is a different directory
-        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+        assert!(!FilesystemType::is_dot_snapshot_mount(Path::new(
             "/.snapshots"
         )));
-        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+        assert!(!FilesystemType::is_dot_snapshot_mount(Path::new(
             "/mnt/my.snapshot.d"
         )));
     }
 
     #[test]
-    fn netapp_snapshot_dir_is_detected() {
-        let base = std::env::temp_dir().join(format!("httm_netapp_test_{}", std::process::id()));
-        let netapp = base.join("netapp");
+    fn dot_snapshot_dir_is_detected() {
+        let base = std::env::temp_dir().join(format!("httm_dot_snapshot_test_{}", std::process::id()));
+        let snapshot_dir = base.join("snapshot_dir");
         let snapper = base.join("snapper");
         let plain = base.join("plain");
 
-        std::fs::create_dir_all(netapp.join(NETAPP_SNAPSHOT_DIRECTORY).join("hourly.0")).unwrap();
+        std::fs::create_dir_all(snapshot_dir.join(DOT_SNAPSHOT_DIRECTORY).join("hourly.0")).unwrap();
         std::fs::create_dir_all(snapper.join(BTRFS_SNAPPER_HIDDEN_DIRECTORY)).unwrap();
         std::fs::create_dir_all(&plain).unwrap();
 
         let res = (
-            FilesystemType::new(&netapp),
+            FilesystemType::new(&snapshot_dir),
             FilesystemType::new(&snapper),
             FilesystemType::new(&plain),
         );
 
         std::fs::remove_dir_all(&base).unwrap();
 
-        assert_eq!(res.0, Some(FilesystemType::NetApp));
+        assert_eq!(res.0, Some(FilesystemType::SnapshotDir));
         assert_eq!(res.1, Some(FilesystemType::Btrfs(None)));
         assert_eq!(res.2, None);
     }

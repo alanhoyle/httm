@@ -25,7 +25,7 @@
 * Detect and display categories of unique file versions available (`multiple`, `single`, `single-with-snap`,..., etc.)
 * Select from several formatting styles (newline, null, tab delimited, JSON, CSV, etc.).  Parseable ... or not ...  oh my!
 * Packaged scripts which help you, and show you how to, use `httm`: [ounce](https://github.com/kimono-koans/httm/blob/master/scripts/ounce.bash), [bowie](https://github.com/kimono-koans/httm/blob/master/scripts/bowie.bash), [equine](https://github.com/kimono-koans/httm/blob/master/scripts/equine.bash), and [nicotine](https://github.com/kimono-koans/httm/blob/master/scripts/nicotine.bash)
-* Supports ZFS/BTRFS/NILFS2 snapshots, NetApp NFS `.snapshot` directories, and Restic and Time Machine backups!
+* Supports ZFS/BTRFS/NILFS2 snapshots, NAS `.snapshot` directories (e.g. NetApp), and Restic and Time Machine backups!
 
 Use in combination with you favorite shell's hot keys for even more fun.
 
@@ -242,7 +242,7 @@ Snapshot the dataset upon which `/etc/samba/smb.conf` is located:
 ➜ sudo httm -S /etc/samba/smb.conf
 ```
 
-Browse all files, recursively, in a folder backed up via `rsync` to a remote share, and view unique versions on remote snapshots directly (only available for BTRFS Snapper, ZFS, and NetApp datasets).  (Note: Remember to make ZFS snapshots visible in your `smb.conf` with `zfsacl:expose_snapdir=True`).
+Browse all files, recursively, in a folder backed up via `rsync` to a remote share, and view unique versions on remote snapshots directly (only available for BTRFS Snapper, ZFS, and `.snapshot` directory datasets).  (Note: Remember to make ZFS snapshots visible in your `smb.conf` with `zfsacl:expose_snapdir=True`).
 
 ```bash
 # mount the share
@@ -251,10 +251,10 @@ Browse all files, recursively, in a folder backed up via `rsync` to a remote sha
 ➜ httm -b -R /Volumes/Home
 ```
 
-Browse all files, recursively, on a NetApp volume mounted via NFS, and view unique versions in its `.snapshot` directory.  `httm` detects NetApp NFS mounts (`nfs` or `nfs4`) by the presence of a `.snapshot` directory at the mount point (it need not be visible in directory listings, but snapshot directory access must be enabled on the volume), and only supports viewing/restoring file versions on such mounts (not taking, listing, or pruning snapshots):
+Browse all files, recursively, on a NAS share mounted via NFS, and view unique versions in its `.snapshot` directory.  `httm` detects such network mounts (`nfs` or `nfs4`) by the presence of a `.snapshot` directory at the mount point, laid out as `<mount>/.snapshot/<snapshot name>/<path relative to mount>`.  The directory need not be visible in directory listings, but snapshot directory access must be enabled on the share.  This is the layout used by NetApp ONTAP (including Amazon FSx for NetApp ONTAP, Azure NetApp Files, and Google Cloud NetApp Volumes), and other NAS appliances which use the same layout (such as Dell PowerScale/Isilon, Qumulo, or Pure Storage FlashBlade) should also work, though these have not been tested.  Only viewing/restoring file versions is supported on such mounts (not taking, listing, or pruning snapshots).  Note: IBM Spectrum Scale (GPFS) and WekaFS use a `.snapshots` (plural) directory with a different layout, and are not supported.
 
 ```bash
-# NetApp volume mounted at /mnt/proj (e.g. filer01:/vol/proj)
+# NAS volume mounted at /mnt/proj (e.g. filer01:/vol/proj)
 ➜ httm /mnt/proj/data/results.csv
 ➜ httm -b -R /mnt/proj
 ```

@@ -41,8 +41,8 @@ use crate::library::utility::{
 };
 use crate::{
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
+    DOT_SNAPSHOT_DIRECTORY,
     GLOBAL_CONFIG,
-    NETAPP_SNAPSHOT_DIRECTORY,
     OPT_COMMON_SNAP_DIR,
     ZFS_HIDDEN_DIRECTORY,
     ZFS_SNAPSHOT_DIRECTORY,
@@ -239,7 +239,7 @@ impl BasicDirEntryInfo {
         // a .zfs dir entry
         if path.ends_with(ZFS_HIDDEN_DIRECTORY)
             || path.ends_with(BTRFS_SNAPPER_HIDDEN_DIRECTORY)
-            || path.ends_with(NETAPP_SNAPSHOT_DIRECTORY)
+            || path.ends_with(DOT_SNAPSHOT_DIRECTORY)
         {
             return true;
         }
