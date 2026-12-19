@@ -24,6 +24,7 @@ use crate::{
     BACKUPS_OF,
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
     GLOBAL_CONFIG,
+    NETAPP_SNAPSHOT_DIRECTORY,
     NILFS2_SNAPSHOT_ID_KEY,
     RESTIC_LATEST_SNAPSHOT_DIRECTORY,
     TM_DIR_LOCAL,
@@ -64,6 +65,7 @@ pub const NILFS2_FSTYPE: &str = "nilfs2";
 pub const BTRFS_FSTYPE: &str = "btrfs";
 pub const SMB_FSTYPE: &str = "smbfs";
 pub const NFS_FSTYPE: &str = "nfs";
+pub const NFS4_FSTYPE: &str = "nfs4";
 pub const AFP_FSTYPE: &str = "afpfs";
 pub const RESTIC_FSTYPE: &str = "restic";
 
@@ -91,6 +93,7 @@ pub enum FilesystemType {
     Nilfs2,
     Apfs,
     Restic(Option<Box<ResticAdditionalData>>),
+    NetApp,
 }
 
 impl FilesystemType {
@@ -108,9 +111,25 @@ impl FilesystemType {
             .is_ok()
         {
             Some(FilesystemType::Btrfs(None))
+        } else if dataset_mount
+            .join(NETAPP_SNAPSHOT_DIRECTORY)
+            .symlink_metadata()
+            .is_ok()
+        {
+            // NetApp hides ".snapshot" from directory listings by default,
+            // but it may still be accessed by name
+            Some(FilesystemType::NetApp)
         } else {
             None
         }
+    }
+
+    // snapshots of a NetApp NFS volume may be auto-mounted by the client as
+    // separate NFS mounts beneath a ".snapshot" directory.  We want the live mount only.
+    pub fn is_netapp_snapshot_mount(mount: &Path) -> bool {
+        mount
+            .components()
+            .any(|component| component.as_os_str() == NETAPP_SNAPSHOT_DIRECTORY)
     }
 }
 
@@ -270,6 +289,7 @@ impl BaseFilesystemInfo {
                     .to_string_lossy()
                     .contains(ZFS_HIDDEN_DIRECTORY)
             })
+            .filter(|mount_info| !FilesystemType::is_netapp_snapshot_mount(&mount_info.dest))
             .filter(|mount_info| {
                 !mount_info
                     .options
@@ -289,25 +309,35 @@ impl BaseFilesystemInfo {
                         link_type: LinkType::Local,
                     },
                 )),
-                SMB_FSTYPE | AFP_FSTYPE | NFS_FSTYPE => match FilesystemType::new(&dest_path) {
-                    Some(FilesystemType::Zfs) => Either::Left((
-                        dest_path,
-                        DatasetMetadata {
-                            source: mount_info.source.into_boxed_path(),
-                            fs_type: FilesystemType::Zfs,
-                            link_type: LinkType::Network,
-                        },
-                    )),
-                    Some(FilesystemType::Btrfs(None)) => Either::Left((
-                        dest_path,
-                        DatasetMetadata {
-                            source: mount_info.source.into_boxed_path(),
-                            fs_type: FilesystemType::Btrfs(None),
-                            link_type: LinkType::Network,
-                        },
-                    )),
-                    _ => Either::Right(dest_path),
-                },
+                SMB_FSTYPE | AFP_FSTYPE | NFS_FSTYPE | NFS4_FSTYPE => {
+                    match FilesystemType::new(&dest_path) {
+                        Some(FilesystemType::Zfs) => Either::Left((
+                            dest_path,
+                            DatasetMetadata {
+                                source: mount_info.source.into_boxed_path(),
+                                fs_type: FilesystemType::Zfs,
+                                link_type: LinkType::Network,
+                            },
+                        )),
+                        Some(FilesystemType::Btrfs(None)) => Either::Left((
+                            dest_path,
+                            DatasetMetadata {
+                                source: mount_info.source.into_boxed_path(),
+                                fs_type: FilesystemType::Btrfs(None),
+                                link_type: LinkType::Network,
+                            },
+                        )),
+                        Some(FilesystemType::NetApp) => Either::Left((
+                            dest_path,
+                            DatasetMetadata {
+                                source: mount_info.source.into_boxed_path(),
+                                fs_type: FilesystemType::NetApp,
+                                link_type: LinkType::Network,
+                            },
+                        )),
+                        _ => Either::Right(dest_path),
+                    }
+                }
                 BTRFS_FSTYPE => {
                     let keyed_options: HashMap<&str, &str> = mount_info
                         .options
@@ -434,6 +464,9 @@ impl BaseFilesystemInfo {
                     link_type,
                 )
             })
+            .filter(|(_source, mount, _link_type)| {
+                !FilesystemType::is_netapp_snapshot_mount(mount)
+            })
             // sanity check: does the filesystem exist and have a ZFS hidden dir? if not, filter it out
             // and flip around, mount should key of key/value
             .partition_map(
@@ -451,6 +484,14 @@ impl BaseFilesystemInfo {
                         DatasetMetadata {
                             source,
                             fs_type: FilesystemType::Btrfs(None),
+                            link_type,
+                        },
+                    )),
+                    Some(FilesystemType::NetApp) => Either::Left((
+                        mount,
+                        DatasetMetadata {
+                            source,
+                            fs_type: FilesystemType::NetApp,
                             link_type,
                         },
                     )),
@@ -551,5 +592,54 @@ impl BaseFilesystemInfo {
         };
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netapp_snapshot_submounts_are_identified() {
+        assert!(FilesystemType::is_netapp_snapshot_mount(Path::new(
+            "/mnt/proj/.snapshot/hourly.0"
+        )));
+        assert!(FilesystemType::is_netapp_snapshot_mount(Path::new(
+            "/mnt/proj/.snapshot"
+        )));
+        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+            "/mnt/proj"
+        )));
+        // btrfs snapper's ".snapshots" is a different directory
+        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+            "/.snapshots"
+        )));
+        assert!(!FilesystemType::is_netapp_snapshot_mount(Path::new(
+            "/mnt/my.snapshot.d"
+        )));
+    }
+
+    #[test]
+    fn netapp_snapshot_dir_is_detected() {
+        let base = std::env::temp_dir().join(format!("httm_netapp_test_{}", std::process::id()));
+        let netapp = base.join("netapp");
+        let snapper = base.join("snapper");
+        let plain = base.join("plain");
+
+        std::fs::create_dir_all(netapp.join(NETAPP_SNAPSHOT_DIRECTORY).join("hourly.0")).unwrap();
+        std::fs::create_dir_all(snapper.join(BTRFS_SNAPPER_HIDDEN_DIRECTORY)).unwrap();
+        std::fs::create_dir_all(&plain).unwrap();
+
+        let res = (
+            FilesystemType::new(&netapp),
+            FilesystemType::new(&snapper),
+            FilesystemType::new(&plain),
+        );
+
+        std::fs::remove_dir_all(&base).unwrap();
+
+        assert_eq!(res.0, Some(FilesystemType::NetApp));
+        assert_eq!(res.1, Some(FilesystemType::Btrfs(None)));
+        assert_eq!(res.2, None);
     }
 }

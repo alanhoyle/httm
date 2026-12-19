@@ -33,6 +33,7 @@ use crate::library::utility::{
 use crate::{
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
     BTRFS_SNAPPER_SUFFIX,
+    NETAPP_SNAPSHOT_DIRECTORY,
     RESTIC_SNAPSHOT_DIRECTORY,
     TM_DIR_LOCAL,
     TM_DIR_REMOTE,
@@ -125,6 +126,7 @@ impl MapOfSnaps {
             | FilesystemType::Nilfs2
             | FilesystemType::Apfs
             | FilesystemType::Restic(_)
+            | FilesystemType::NetApp
             | FilesystemType::Btrfs(None) => {
                 Self::from_defined_mounts(mount, dataset_info, opt_debug)
             }
@@ -403,6 +405,13 @@ impl MapOfSnaps {
                     .map(|entry| entry.path())
                     .map(std::path::PathBuf::into_boxed_path)
                     .collect(),
+                FilesystemType::NetApp => {
+                    read_dir(mount_point_path.join(NETAPP_SNAPSHOT_DIRECTORY))?
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .map(std::path::PathBuf::into_boxed_path)
+                        .collect()
+                }
                 FilesystemType::Apfs => {
                     let mut res: Vec<Box<Path>> = Vec::new();
 

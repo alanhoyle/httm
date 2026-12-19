@@ -120,13 +120,19 @@ impl FilesystemInfo {
     }
 
     // if we have some non-ZFS mounts, we check to see if there is a snap directory in common
-    // so we can hide that common path from searches later
+    // so we can hide that common path from searches later.  NetApp mounts, like ZFS, have
+    // a snap directory per mount, so a "common" path among them could be a live directory.
     pub fn common_snap_dir(&self, map_of_snaps: &MapOfSnaps) -> Option<Box<Path>> {
         let map_of_datasets: &MapOfDatasets = &self.map_of_datasets;
 
         let vec_snaps: Vec<&Box<Path>> = map_of_datasets
             .iter()
-            .filter(|(_mount, dataset_info)| dataset_info.fs_type != FilesystemType::Zfs)
+            .filter(|(_mount, dataset_info)| {
+                !matches!(
+                    dataset_info.fs_type,
+                    FilesystemType::Zfs | FilesystemType::NetApp
+                )
+            })
             .filter_map(|(mount, _dataset_info)| map_of_snaps.get(mount))
             .flatten()
             .collect();

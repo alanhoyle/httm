@@ -25,7 +25,7 @@
 * Detect and display categories of unique file versions available (`multiple`, `single`, `single-with-snap`,..., etc.)
 * Select from several formatting styles (newline, null, tab delimited, JSON, CSV, etc.).  Parseable ... or not ...  oh my!
 * Packaged scripts which help you, and show you how to, use `httm`: [ounce](https://github.com/kimono-koans/httm/blob/master/scripts/ounce.bash), [bowie](https://github.com/kimono-koans/httm/blob/master/scripts/bowie.bash), [equine](https://github.com/kimono-koans/httm/blob/master/scripts/equine.bash), and [nicotine](https://github.com/kimono-koans/httm/blob/master/scripts/nicotine.bash)
-* Supports ZFS/BTRFS/NILFS2 snapshots, and Restic and Time Machine backups!
+* Supports ZFS/BTRFS/NILFS2 snapshots, NetApp NFS `.snapshot` directories, and Restic and Time Machine backups!
 
 Use in combination with you favorite shell's hot keys for even more fun.
 
@@ -242,13 +242,21 @@ Snapshot the dataset upon which `/etc/samba/smb.conf` is located:
 ➜ sudo httm -S /etc/samba/smb.conf
 ```
 
-Browse all files, recursively, in a folder backed up via `rsync` to a remote share, and view unique versions on remote snapshots directly (only available for BTRFS Snapper and ZFS datasets).  (Note: Remember to make ZFS snapshots visible in your `smb.conf` with `zfsacl:expose_snapdir=True`).
+Browse all files, recursively, in a folder backed up via `rsync` to a remote share, and view unique versions on remote snapshots directly (only available for BTRFS Snapper, ZFS, and NetApp datasets).  (Note: Remember to make ZFS snapshots visible in your `smb.conf` with `zfsacl:expose_snapdir=True`).
 
 ```bash
 # mount the share
 ➜ open smb://<your name>@<your remote share>.local/Home
 # execute httm
 ➜ httm -b -R /Volumes/Home
+```
+
+Browse all files, recursively, on a NetApp volume mounted via NFS, and view unique versions in its `.snapshot` directory.  `httm` detects NetApp NFS mounts (`nfs` or `nfs4`) by the presence of a `.snapshot` directory at the mount point (it need not be visible in directory listings, but snapshot directory access must be enabled on the volume), and only supports viewing/restoring file versions on such mounts (not taking, listing, or pruning snapshots):
+
+```bash
+# NetApp volume mounted at /mnt/proj (e.g. filer01:/vol/proj)
+➜ httm /mnt/proj/data/results.csv
+➜ httm -b -R /mnt/proj
 ```
 
 Browse all files, recursively, in your MacOS home directory backed up via `rsync` to a ZFS or BTRFS Snapper remote share, shared via `smbd`, and view unique versions on remote snapshots. Note: The difference from above is, here, you're browsing files from a "live" directory:

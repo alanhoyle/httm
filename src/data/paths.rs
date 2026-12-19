@@ -42,6 +42,7 @@ use crate::library::utility::{
 use crate::{
     BTRFS_SNAPPER_HIDDEN_DIRECTORY,
     GLOBAL_CONFIG,
+    NETAPP_SNAPSHOT_DIRECTORY,
     OPT_COMMON_SNAP_DIR,
     ZFS_HIDDEN_DIRECTORY,
     ZFS_SNAPSHOT_DIRECTORY,
@@ -236,7 +237,10 @@ impl BasicDirEntryInfo {
         // never check the hidden snapshot directory for live files (duh)
         // didn't think this was possible until I saw a SMB share return
         // a .zfs dir entry
-        if path.ends_with(ZFS_HIDDEN_DIRECTORY) || path.ends_with(BTRFS_SNAPPER_HIDDEN_DIRECTORY) {
+        if path.ends_with(ZFS_HIDDEN_DIRECTORY)
+            || path.ends_with(BTRFS_SNAPPER_HIDDEN_DIRECTORY)
+            || path.ends_with(NETAPP_SNAPSHOT_DIRECTORY)
+        {
             return true;
         }
 

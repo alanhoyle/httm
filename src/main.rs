@@ -99,6 +99,9 @@ use zfs::snap_mounts::SnapshotMounts;
 pub const ZFS_HIDDEN_DIRECTORY: &str = ".zfs";
 pub const ZFS_SNAPSHOT_DIRECTORY: &str = ".zfs/snapshot";
 pub const BTRFS_SNAPPER_HIDDEN_DIRECTORY: &str = ".snapshots";
+// NetApp ONTAP (and similar NAS appliances) expose snapshots over NFS via a hidden,
+// per-directory ".snapshot" directory: <mount>/.snapshot/<snap name>/<relative path>
+pub const NETAPP_SNAPSHOT_DIRECTORY: &str = ".snapshot";
 pub const TM_DIR_REMOTE: &str = "/Volumes/.timemachine";
 pub const TM_DIR_LOCAL: &str = "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb";
 pub const BACKUPS_OF: &str = "/Volumes/Backups of";
